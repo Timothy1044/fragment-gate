@@ -12,7 +12,7 @@ const MIN_SECRET_LENGTH = 16;
 declare const process: { env: Record<string, string | undefined> } | undefined;
 
 export interface GateOptions<Env = unknown> {
-  /** Token expected in the link. Falls back to `AUTH_TOKEN`. */
+  /** Token expected in the link, at least 16 characters. Falls back to `AUTH_TOKEN`. */
   token?: string | undefined;
   /** Replaces the comparison with `token`, for example to look tokens up in a database. */
   verify?: (token: string, context: { request: Request; env: Env }) => boolean | Promise<boolean>;
@@ -39,6 +39,10 @@ type Variable = 'AUTH_TOKEN' | 'AUTH_SESSION_SECRET' | 'AUTH_MAX_AGE';
 function readVariable(env: unknown, name: Variable): string | undefined {
   const value = (env as Partial<Record<Variable, unknown>> | null | undefined)?.[name];
   if (typeof value === 'string') return value;
+  if (typeof value === 'number') return String(value);
+  if (value != null) {
+    throw new Error(`${name} is a binding, not text. Read its value and pass it as an option.`);
+  }
   if (typeof process === 'undefined') return undefined;
   // Spelled out because some bundlers only inline literal `process.env.NAME`.
   return {
@@ -48,16 +52,23 @@ function readVariable(env: unknown, name: Variable): string | undefined {
   }[name];
 }
 
+/** Also catches what plain JavaScript lets through, such as a promise that was not awaited. */
+const isStrong = (value: unknown): value is string =>
+  typeof value === 'string' && value.trim().length >= MIN_SECRET_LENGTH;
+
 function resolveSettings<Env>(options: GateOptions<Env>, env: Env | undefined) {
   // Ignored next to `verify`: signing with a token would let whoever knows it make their own session,
   // or guess it through the cookie, without `verify` being asked.
   const token = options.verify ? undefined : (options.token ?? readVariable(env, 'AUTH_TOKEN'));
-  if (!token && !options.verify) throw new Error('Set AUTH_TOKEN, or pass `token` or `verify`.');
-
-  const secret = options.secret ?? readVariable(env, 'AUTH_SESSION_SECRET') ?? token;
-  if (!secret || secret.length < MIN_SECRET_LENGTH) {
+  if (!options.verify && !isStrong(token)) {
     throw new Error(
-      `The session secret (AUTH_SESSION_SECRET, or else AUTH_TOKEN) needs at least ${MIN_SECRET_LENGTH} characters.`,
+      `Set AUTH_TOKEN, or pass \`token\`, with at least ${MIN_SECRET_LENGTH} characters. Or pass \`verify\`.`,
+    );
+  }
+  const secret = options.secret ?? readVariable(env, 'AUTH_SESSION_SECRET') ?? token;
+  if (!isStrong(secret)) {
+    throw new Error(
+      `Set AUTH_SESSION_SECRET, or pass \`secret\`, with at least ${MIN_SECRET_LENGTH} characters.`,
     );
   }
 

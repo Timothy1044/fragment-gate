@@ -149,12 +149,20 @@ describe('verify', () => {
 describe('settings', () => {
   test('mistakes answer 500 instead of letting requests through', async () => {
     const verify = () => true;
+    const secret = 'a-session-secret-for-tests';
+    const binding = { get: () => Promise.resolve(secret) };
+    const unawaited = binding.get() as unknown as string;
     const broken: [Parameters<typeof createGate>[0], unknown][] = [
       [{}, undefined],
       [{}, { AUTH_TOKEN: '' }],
       [{}, { AUTH_TOKEN: 'too-short' }],
       [{ verify }, {}],
       [{ verify }, env], // AUTH_TOKEN must not sign sessions that `verify` never saw
+      [{ secret }, { AUTH_TOKEN: 'too-short' }],
+      [{ secret }, { AUTH_TOKEN: ' '.repeat(20) }],
+      [{ secret: unawaited, verify }, {}],
+      [{ token: unawaited }, {}],
+      [{}, { ...env, AUTH_SESSION_SECRET: binding }],
       [{}, { ...env, AUTH_MAX_AGE: '7d' }],
       [{ maxAge: 0 }, env],
     ];
@@ -163,6 +171,11 @@ describe('settings', () => {
       expect(response?.status, JSON.stringify([options, vars])).toBe(500);
     }
     expect(logged).toHaveBeenCalledTimes(broken.length);
+  });
+
+  test('a lifetime given as a number in env counts', async () => {
+    const response = await exchange(createGate(), TOKEN, { ...env, AUTH_MAX_AGE: 3600 });
+    expect(response?.headers.get('set-cookie')).toContain('Max-Age=3600;');
   });
 
   test('code wins over env', async () => {
