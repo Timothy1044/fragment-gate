@@ -14,6 +14,7 @@
   "author": "Timothy",
   "type": "module",
   "sideEffects": false,
+  "types": "./dist/index.d.ts",
   "exports": {
     ".": "./dist/index.js",
     "./hono": "./dist/hono.js"
