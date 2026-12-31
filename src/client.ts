@@ -8,8 +8,7 @@ export const clientScript = (path: string): string => `(() => {
   // Only the gate page has this. Other pages may load the script too.
   const status = document.querySelector('[data-fragment-gate]');
   const say = (text) => { if (status) status.textContent = text; };
-  const endpoint = location.origin + ${JSON.stringify(path)};
-  const post = (headers) => fetch(endpoint, { method: 'POST', headers });
+  const post = (headers) => fetch(location.origin + ${JSON.stringify(path)}, { method: 'POST', headers });
 
   // Resolves to the problem, if there is one.
   const exchange = async (token) => {
@@ -18,7 +17,7 @@ export const clientScript = (path: string): string => `(() => {
       if (response.status === 401) return 'This access link is not valid.';
       if (!response.ok) return 'Something went wrong. Please try again later.';
       // Without a token, the answer tells whether the browser kept the cookie.
-      if (status && (await post()).status === 401) {
+      if ((await post()).status === 401) {
         return 'Your browser refused the session cookie. Allow cookies for this site, or open the link in its own tab over HTTPS.';
       }
     } catch {
@@ -36,18 +35,17 @@ export const clientScript = (path: string): string => `(() => {
     if (turn !== latest) return; // Another link was pasted meanwhile.
     if (problem) return say(problem);
 
-    const here = location.origin + location.pathname + location.search;
     let target = location.origin + '/';
     try {
-      const url = new URL(match[2], here);
+      const url = new URL(match[2], location.origin + location.pathname + location.search);
       // "//evil.example" is another origin.
       if (url.origin === location.origin) target = url.href;
     } catch {}
     // Stays on screen when the link leads to a download.
     say('Access granted. If nothing opens, reload the page.');
-    // Drops the token. When only the fragment is new, replace() would scroll instead of loading the
-    // page, so leave from another address.
-    history.replaceState(null, '', target.startsWith(here + '#') ? endpoint : here);
+    // Drops the token, and makes reloading open the target. When only the fragment is new, replace()
+    // would scroll instead of loading the page, so leave from an address with a longer query.
+    history.replaceState(null, '', target.replace('#', /^[^#]*\\?/.test(target) ? '&#' : '?#'));
     location.replace(target);
   };
 

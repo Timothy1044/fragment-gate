@@ -17,6 +17,7 @@ async function open(
   let current = new URL(url);
   const element = { textContent: '' };
   const opened = vi.fn();
+  let waiting = '';
   const answers: (() => void)[] = [];
   let hold = false;
   const fetch = vi.fn(async (_url: string, init: { headers?: { authorization: string } }) => {
@@ -40,10 +41,13 @@ async function open(
       return current.search;
     },
     replace(target: string) {
+      waiting = current.href;
       const [before] = current.href.split('#');
       current = new URL(target, current);
-      // A browser only scrolls when nothing but the fragment changes.
-      if (!current.hash || current.href.split('#')[0] !== before) opened(current.href);
+      // A browser only scrolls when the new address has a fragment and is otherwise the same.
+      if (!current.href.includes('#') || current.href.split('#')[0] !== before) {
+        opened(current.href);
+      }
     },
   };
   const history = {
@@ -74,6 +78,8 @@ async function open(
     /** Called with the address of each page load. */
     opened,
     element,
+    /** The address until the next page answers, which a reload would open. */
+    waiting: () => waiting,
     url: () => current.href,
     paste(next: string) {
       current = new URL(next);
@@ -92,6 +98,8 @@ test.each([
   ['https://site.test/#/TOKEN/pathname?p=a', 'https://site.test/pathname?p=a'],
   ['https://site.test/#/TOKEN/page#part', 'https://site.test/page#part'],
   ['https://site.test/#/TOKEN#part', 'https://site.test/#part'],
+  ['https://site.test/#/TOKEN/#', 'https://site.test/#'],
+  ['https://site.test/#/TOKEN/page?p=a#b?c', 'https://site.test/page?p=a#b?c'],
   ['https://site.test/deep/link?q=1#/TOKEN', 'https://site.test/deep/link?q=1'],
   ['https://site.test/deep/link#/TOKEN?q=1', 'https://site.test/deep/link?q=1'],
   ['https://site.test/#/TOKEN//evil.test/x', 'https://site.test/'],
@@ -106,6 +114,21 @@ test.each([
     });
     expect(page.opened.mock.calls).toEqual([[to]]);
   }
+});
+
+test.each([
+  ['https://site.test/#/TOKEN/slow', 'https://site.test/slow'],
+  ['https://site.test/#/TOKEN#part', 'https://site.test/?#part'],
+  ['https://site.test/#/TOKEN/slow?p=a#b?c', 'https://site.test/slow?p=a&#b?c'],
+])('reloading while %s is slow to open loads the same page', async (from, address) => {
+  expect((await open(from)).waiting()).toBe(address);
+});
+
+test('a refused cookie leaves the link in place on other pages too', async () => {
+  const link = 'https://site.test/#/TOKEN/x';
+  const page = await open(link, { cookieKept: false, gatePage: false });
+  expect(page.opened).not.toHaveBeenCalled();
+  expect(page.url()).toBe(link);
 });
 
 test('stays put without a token', async () => {
