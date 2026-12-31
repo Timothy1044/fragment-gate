@@ -85,8 +85,11 @@ const unresolvedPath = (url: string) => /^[^/]+\/\/[^/]*([^?#]*)/.exec(url)?.[1]
 
 export function createGate<Env = unknown>(options: GateOptions<Env> = {}): Gate<Env> {
   const path = options.path ?? DEFAULT_PATH;
-  if (!path.startsWith('/') || new URL(path, 'http://localhost').pathname !== path) {
-    throw new TypeError(`\`path\` must be a plain absolute path: ${JSON.stringify(path)}`);
+  // Goes into HTML, a script and a cookie name.
+  if (!/^(?:\/[\w\-.~]+)+$/.test(path) || new URL(path, 'http://x').pathname !== path) {
+    throw new TypeError(
+      `\`path\` must look like "/api/auth", with only letters, digits, "-", ".", "_" and "~": ${JSON.stringify(path)}`,
+    );
   }
   const needsSession = compileRoutes(options.public, options.protect);
 

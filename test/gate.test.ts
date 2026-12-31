@@ -114,7 +114,8 @@ describe('endpoint', () => {
   });
 
   test('rejects a path that is not plain', () => {
-    for (const path of ['api/auth', '//evil.test', '/a?b', '/"><script>']) {
+    const paths = ['api/auth', '//evil.test', '/a?b', '/"><script>', '/', '/auth/', '/a/../b'];
+    for (const path of [...paths, '/auth&copy', '/auth|gate']) {
       expect(() => createGate({ path }), path).toThrow(TypeError);
     }
   });
