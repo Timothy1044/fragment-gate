@@ -1,14 +1,35 @@
 import { expect, test, vi } from 'vitest';
 import { clientScript } from '../src/client.js';
 
+interface Setup {
+  /** Answers to the token exchange, in order. The last one repeats. */
+  statuses?: number[];
+  cookieKept?: boolean;
+  /** Whether the page is the gate page, rather than one that loads the script. */
+  gatePage?: boolean;
+}
+
 /** Runs the browser script against stand-ins for the few globals it touches. */
-async function open(url: string, status = 204) {
+async function open(
+  url: string,
+  { statuses = [204], cookieKept = true, gatePage = true }: Setup = {},
+) {
   let current = new URL(url);
   const element = { textContent: '' };
-  const reload = vi.fn();
-  const fetch = vi.fn(() => Promise.resolve({ status, ok: status < 400 }));
+  const opened = vi.fn();
+  const answers: (() => void)[] = [];
+  let hold = false;
+  const fetch = vi.fn(async (_url: string, init: { headers?: { authorization: string } }) => {
+    if (!init.headers) return { status: cookieKept ? 204 : 401, ok: cookieKept };
+    if (hold) await new Promise<void>((resolve) => answers.push(resolve));
+    const status = (statuses.length > 1 ? statuses.shift() : statuses[0]) ?? 0;
+    return { status, ok: status < 400 };
+  });
   const listeners: Record<string, () => Promise<void>> = {};
   const location = {
+    get origin() {
+      return current.origin;
+    },
     get hash() {
       return current.hash;
     },
@@ -18,7 +39,13 @@ async function open(url: string, status = 204) {
     get search() {
       return current.search;
     },
-    reload,
+    replace(target: string) {
+      current = new URL(target, current);
+      opened(current.href);
+    },
+    reload() {
+      opened(current.href);
+    },
   };
   const history = {
     replaceState(_state: null, _title: string, target: string) {
@@ -39,18 +66,24 @@ async function open(url: string, status = 204) {
   await run(
     location,
     history,
-    { getElementById: () => element },
+    { querySelector: () => (gatePage ? element : null) },
     fetch,
     (name: string, listener: () => Promise<void>) => (listeners[name] = listener),
   );
   return {
     fetch,
-    reload,
+    /** Called with the address of each page load. */
+    opened,
     element,
     url: () => current.href,
-    async paste(next: string) {
+    paste(next: string) {
       current = new URL(next);
-      await listeners.hashchange?.();
+      return listeners.hashchange?.();
+    },
+    /** Keeps exchanges waiting until the returned functions are called. */
+    holdAnswers() {
+      hold = true;
+      return answers;
     },
   };
 }
@@ -59,17 +92,21 @@ test.each([
   ['https://site.test/#/TOKEN', 'https://site.test/'],
   ['https://site.test/#/TOKEN/pathname?p=a', 'https://site.test/pathname?p=a'],
   ['https://site.test/#/TOKEN/page#part', 'https://site.test/page#part'],
+  ['https://site.test/#/TOKEN#part', 'https://site.test/#part'],
   ['https://site.test/deep/link?q=1#/TOKEN', 'https://site.test/deep/link?q=1'],
+  ['https://site.test/deep/link#/TOKEN?q=1', 'https://site.test/deep/link?q=1'],
   ['https://site.test/#/TOKEN//evil.test/x', 'https://site.test/'],
   ['https://site.test/#/TOKEN/\\evil.test/x', 'https://site.test/'],
+  ['https://site.test/#/TOKEN//', 'https://site.test/'],
 ])('%s opens %s', async (from, to) => {
-  const page = await open(from);
-  expect(page.fetch).toHaveBeenCalledWith('/api/auth', {
-    method: 'POST',
-    headers: { authorization: 'Bearer TOKEN' },
-  });
-  expect(page.url()).toBe(to);
-  expect(page.reload).toHaveBeenCalledOnce();
+  for (const gatePage of [true, false]) {
+    const page = await open(from, { gatePage });
+    expect(page.fetch).toHaveBeenCalledWith('https://site.test/api/auth', {
+      method: 'POST',
+      headers: { authorization: 'Bearer TOKEN' },
+    });
+    expect(page.opened.mock.calls).toEqual([[to]]);
+  }
 });
 
 test('stays put without a token', async () => {
@@ -78,19 +115,30 @@ test('stays put without a token', async () => {
   expect(page.element.textContent).toBe('Access link required.');
 });
 
-test('stays put when the token is refused or the server fails', async () => {
-  const refused = await open('https://site.test/#/WRONG/x', 401);
-  expect(refused.element.textContent).toBe('This access link is not valid.');
-  expect(refused.reload).not.toHaveBeenCalled();
-
-  const failed = await open('https://site.test/#/TOKEN/x', 500);
-  expect(failed.element.textContent).toContain('Something went wrong');
-  expect(failed.reload).not.toHaveBeenCalled();
+test.each<[string, Setup]>([
+  ['This access link is not valid.', { statuses: [401] }],
+  ['Something went wrong', { statuses: [500] }],
+  ['Your browser refused the session cookie.', { cookieKept: false }],
+])('stays put and says: %s', async (message, setup) => {
+  const page = await open('https://site.test/#/TOKEN/x', setup);
+  expect(page.element.textContent).toContain(message);
+  expect(page.opened).not.toHaveBeenCalled();
 });
 
 test('picks up a link pasted while already on the page', async () => {
   const page = await open('https://site.test/');
   await page.paste('https://site.test/#/TOKEN/x');
-  expect(page.url()).toBe('https://site.test/x');
-  expect(page.reload).toHaveBeenCalledOnce();
+  expect(page.opened.mock.calls).toEqual([['https://site.test/x']]);
+});
+
+test('the link pasted last wins, whichever answer comes first', async () => {
+  const page = await open('https://site.test/');
+  const answers = page.holdAnswers();
+  const first = page.paste('https://site.test/#/TOKEN/first');
+  const second = page.paste('https://site.test/#/TOKEN/second');
+  answers[1]?.();
+  await second;
+  answers[0]?.();
+  await first;
+  expect(page.opened.mock.calls).toEqual([['https://site.test/second']]);
 });
