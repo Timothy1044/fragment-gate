@@ -18,7 +18,7 @@ export interface GateOptions<Env = unknown> {
   verify?: (token: string, context: { request: Request; env: Env }) => boolean | Promise<boolean>;
   /**
    * Signs session cookies. Falls back to `AUTH_SESSION_SECRET`, then to the token, so that changing
-   * the token signs everyone out. Required when only `verify` is used.
+   * the token signs everyone out. Required with `verify`.
    */
   secret?: string | undefined;
   /** Session lifetime in seconds. Falls back to `AUTH_MAX_AGE`, then to 7 days. */
@@ -49,7 +49,9 @@ function readVariable(env: unknown, name: Variable): string | undefined {
 }
 
 function resolveSettings<Env>(options: GateOptions<Env>, env: Env | undefined) {
-  const token = options.token ?? readVariable(env, 'AUTH_TOKEN');
+  // Ignored next to `verify`: signing with a token would let whoever knows it make their own session,
+  // or guess it through the cookie, without `verify` being asked.
+  const token = options.verify ? undefined : (options.token ?? readVariable(env, 'AUTH_TOKEN'));
   if (!token && !options.verify) throw new Error('Set AUTH_TOKEN, or pass `token` or `verify`.');
 
   const secret = options.secret ?? readVariable(env, 'AUTH_SESSION_SECRET') ?? token;

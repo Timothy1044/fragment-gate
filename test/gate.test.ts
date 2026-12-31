@@ -154,6 +154,7 @@ describe('settings', () => {
       [{}, { AUTH_TOKEN: '' }],
       [{}, { AUTH_TOKEN: 'too-short' }],
       [{ verify }, {}],
+      [{ verify }, env], // AUTH_TOKEN must not sign sessions that `verify` never saw
       [{}, { ...env, AUTH_MAX_AGE: '7d' }],
       [{ maxAge: 0 }, env],
     ];
