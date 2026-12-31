@@ -77,6 +77,24 @@ describe('token exchange', () => {
     expect((await gate(visit, { AUTH_TOKEN: 'another-token-long-enough' }))?.status).toBe(401);
   });
 
+  test('changing the token ends sessions even when the secret stays', async () => {
+    const gate = createGate();
+    const vars = { ...env, AUTH_SESSION_SECRET: 'one-session-secret-for-every-site' };
+    const headers = { cookie: cookieFrom(await exchange(gate, TOKEN, vars)) };
+    expect(await gate(request('/secret', { headers }), vars)).toBeUndefined();
+    const changed = { ...vars, AUTH_TOKEN: 'another-token-long-enough' };
+    expect((await gate(request('/secret', { headers }), changed))?.status).toBe(401);
+  });
+
+  test('two gates on a host keep their sessions apart', async () => {
+    const admin = createGate({ path: '/admin/auth' });
+    const site = createGate();
+    const name = (response?: Response) => cookieFrom(response).split('=')[0];
+    expect(name(await exchange(admin, TOKEN, env, '/admin/auth'))).not.toBe(
+      name(await exchange(site, TOKEN)),
+    );
+  });
+
   test('wrong, missing and malformed tokens are refused', async () => {
     const gate = createGate();
     for (const token of ['wrong', '', '%', TOKEN + 'x']) {

@@ -17,8 +17,8 @@ export interface GateOptions<Env = unknown> {
   /** Replaces the comparison with `token`, for example to look tokens up in a database. */
   verify?: (token: string, context: { request: Request; env: Env }) => boolean | Promise<boolean>;
   /**
-   * Signs session cookies. Falls back to `AUTH_SESSION_SECRET`, then to the token, so that changing
-   * the token signs everyone out. Required with `verify`.
+   * Signs session cookies, at least 16 characters. Falls back to `AUTH_SESSION_SECRET`, then to the
+   * token. Required with `verify`.
    */
   secret?: string | undefined;
   /** Session lifetime in seconds. Falls back to `AUTH_MAX_AGE`, then to 7 days. */
@@ -116,23 +116,23 @@ export function createGate<Env = unknown>(options: GateOptions<Env> = {}): Gate<
         return reply(200, clientScript(path), { 'content-type': 'text/javascript; charset=utf-8' });
       }
       if (request.method !== 'POST') return reply(405, null, { allow: 'GET, HEAD, POST' });
-      const { token, secret, maxAge } = resolveSettings(options, env);
+      const settings = resolveSettings(options, env);
       const given = readBearer(request);
       const valid =
         given !== undefined &&
         (options.verify
           ? await options.verify(given, { request, env: env as Env })
-          : await safeEqual(given, token ?? ''));
+          : await safeEqual(given, settings.token ?? ''));
       // Strict, so that an untyped `verify` returning some truthy value does not open the gate.
       if (valid !== true) return reply(401, 'Unauthorized');
-      return reply(204, null, { 'set-cookie': await createSession(secret, maxAge) });
+      return reply(204, null, { 'set-cookie': await createSession({ path, ...settings }) });
     }
 
     const route = (request as NextRequest).nextUrl?.pathname ?? pathname;
     // Cloudflare may hand over an unresolved URL, on which a router can see another path than we do.
     if (unresolvedPath(request.url) === pathname && !needsSession(route)) return undefined;
-    const { secret } = resolveSettings(options, env);
-    if (await hasSession(secret, request.headers.get('cookie'))) return undefined;
+    const settings = { path, ...resolveSettings(options, env) };
+    if (await hasSession(settings, request.headers.get('cookie'))) return undefined;
     if (!reading || !request.headers.get('accept')?.includes('text/html')) {
       return reply(401, 'Unauthorized');
     }

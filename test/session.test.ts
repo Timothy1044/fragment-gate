@@ -1,41 +1,60 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { createSession, hasSession, safeEqual } from '../src/session.js';
+import { createSession, hasSession, safeEqual, type SessionSettings } from '../src/session.js';
 
-const SECRET = 'a-secret-long-enough-for-tests';
+const settings: SessionSettings = {
+  secret: 'a-secret-long-enough-for-tests',
+  path: '/api/auth',
+  token: 'a-token-long-enough-for-tests',
+  maxAge: 60,
+};
 const cookieOf = (setCookie: string) => setCookie.slice(0, setCookie.indexOf(';'));
 
 afterEach(() => vi.useRealTimers());
 
 describe('session cookie', () => {
   test('is locked down', async () => {
-    expect(await createSession(SECRET, 60)).toMatch(
-      /^__Host-fragment-gate=\d+\.[0-9a-f]{64}; Path=\/; Max-Age=60; HttpOnly; Secure; SameSite=Lax$/,
+    expect(await createSession(settings)).toMatch(
+      /^__Host-fragment-gate-api-auth=\d+\.[0-9a-f]{64}; Path=\/; Max-Age=60; HttpOnly; Secure; SameSite=Lax$/,
     );
   });
 
   test('round-trips, also next to other cookies', async () => {
-    const cookie = cookieOf(await createSession(SECRET, 60));
-    expect(await hasSession(SECRET, cookie)).toBe(true);
-    expect(await hasSession(SECRET, `a=1; ${cookie}; b=2`)).toBe(true);
+    const cookie = cookieOf(await createSession(settings));
+    expect(await hasSession(settings, cookie)).toBe(true);
+    expect(await hasSession(settings, `a=1; ${cookie}; b=2`)).toBe(true);
   });
 
   test('is rejected once expired', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
-    const cookie = cookieOf(await createSession(SECRET, 60));
+    const cookie = cookieOf(await createSession(settings));
     vi.setSystemTime(Date.now() + 59_000);
-    expect(await hasSession(SECRET, cookie)).toBe(true);
+    expect(await hasSession(settings, cookie)).toBe(true);
     vi.setSystemTime(Date.now() + 1_000);
-    expect(await hasSession(SECRET, cookie)).toBe(false);
+    expect(await hasSession(settings, cookie)).toBe(false);
   });
 
-  test('is rejected when tampered with, signed by another secret, or malformed', async () => {
-    const cookie = cookieOf(await createSession(SECRET, 60));
+  test('opens only the gate that made it', async () => {
+    const cookie = cookieOf(await createSession(settings));
+    for (const other of [
+      { secret: 'another-secret-long-enough' },
+      { token: 'another-token-long-enough' },
+      { token: undefined },
+      { path: '/api-auth' }, // shares the cookie name
+      { path: '/other' },
+    ]) {
+      expect(await hasSession({ ...settings, ...other }, cookie), JSON.stringify(other)).toBe(
+        false,
+      );
+    }
+  });
+
+  test('is rejected when tampered with or malformed', async () => {
+    const cookie = cookieOf(await createSession(settings));
     const extended = cookie.replace(/=(\d+)/, (_, exp: string) => `=${Number(exp) + 1}`);
-    expect(await hasSession(SECRET, extended)).toBe(false);
-    expect(await hasSession('another-secret-long-enough', cookie)).toBe(false);
-    expect(await hasSession(SECRET, `x${cookie}`)).toBe(false);
-    expect(await hasSession(SECRET, '__Host-fragment-gate=1')).toBe(false);
-    expect(await hasSession(SECRET, null)).toBe(false);
+    expect(await hasSession(settings, extended)).toBe(false);
+    expect(await hasSession(settings, `x${cookie}`)).toBe(false);
+    expect(await hasSession(settings, '__Host-fragment-gate-api-auth=1')).toBe(false);
+    expect(await hasSession(settings, null)).toBe(false);
   });
 });
 
