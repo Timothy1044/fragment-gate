@@ -1,1 +1,129 @@
-export {};
+import { clientScript, gatePage } from './client.js';
+import { compileRoutes } from './routes.js';
+import { createSession, hasSession, safeEqual } from './session.js';
+
+const DEFAULT_PATH = '/api/auth';
+const DEFAULT_MAX_AGE = 60 * 60 * 24 * 7;
+const MIN_SECRET_LENGTH = 16;
+
+declare const process: { env: Record<string, string | undefined> } | undefined;
+
+export interface GateOptions<Env = unknown> {
+  /** Token expected in the link. Falls back to `AUTH_TOKEN`. */
+  token?: string | undefined;
+  /** Replaces the comparison with `token`, for example to look tokens up in a database. */
+  verify?: (token: string, context: { request: Request; env: Env }) => boolean | Promise<boolean>;
+  /**
+   * Signs session cookies. Falls back to `AUTH_SESSION_SECRET`, then to the token, so that changing
+   * the token signs everyone out. Required when only `verify` is used.
+   */
+  secret?: string | undefined;
+  /** Session lifetime in seconds. Falls back to `AUTH_MAX_AGE`, then to 7 days. */
+  maxAge?: number | undefined;
+  /** Endpoint that serves the browser script and exchanges tokens. Defaults to `/api/auth`. */
+  path?: string;
+  /** Paths that need no session. */
+  public?: readonly string[];
+  /** Paths that always need a session, even when `public` matches too. */
+  protect?: readonly string[];
+}
+
+/** Resolves to `undefined` to let the request through, or to the response to send instead. */
+export type Gate<Env = unknown> = (request: Request, env?: Env) => Promise<Response | undefined>;
+
+type Variable = 'AUTH_TOKEN' | 'AUTH_SESSION_SECRET' | 'AUTH_MAX_AGE';
+
+function readVariable(env: unknown, name: Variable): string | undefined {
+  const value = (env as Partial<Record<Variable, unknown>> | null | undefined)?.[name];
+  if (typeof value === 'string') return value;
+  if (typeof process === 'undefined') return undefined;
+  // Spelled out because some bundlers only inline literal `process.env.NAME`.
+  return {
+    AUTH_TOKEN: process.env.AUTH_TOKEN,
+    AUTH_SESSION_SECRET: process.env.AUTH_SESSION_SECRET,
+    AUTH_MAX_AGE: process.env.AUTH_MAX_AGE,
+  }[name];
+}
+
+function resolveSettings<Env>(options: GateOptions<Env>, env: Env | undefined) {
+  const token = options.token ?? readVariable(env, 'AUTH_TOKEN');
+  if (!token && !options.verify) throw new Error('Set AUTH_TOKEN, or pass `token` or `verify`.');
+
+  const secret = options.secret ?? readVariable(env, 'AUTH_SESSION_SECRET') ?? token;
+  if (!secret || secret.length < MIN_SECRET_LENGTH) {
+    throw new Error(
+      `The session secret (AUTH_SESSION_SECRET, or else AUTH_TOKEN) needs at least ${MIN_SECRET_LENGTH} characters.`,
+    );
+  }
+
+  const maxAge = Number(options.maxAge ?? readVariable(env, 'AUTH_MAX_AGE') ?? DEFAULT_MAX_AGE);
+  if (!Number.isSafeInteger(maxAge) || maxAge <= 0) {
+    throw new Error('The session lifetime (AUTH_MAX_AGE) must be a positive number of seconds.');
+  }
+  return { token, secret, maxAge };
+}
+
+function reply(status: number, body: string | null, headers: Record<string, string> = {}) {
+  return new Response(body, { status, headers: { 'cache-control': 'no-store', ...headers } });
+}
+
+/** The token as typed in the link, where it may be percent-encoded. */
+function readBearer(request: Request): string | undefined {
+  const [, raw] = /^Bearer (.+)$/i.exec(request.headers.get('authorization') ?? '') ?? [];
+  try {
+    return raw && decodeURIComponent(raw);
+  } catch {
+    return undefined;
+  }
+}
+
+export function createGate<Env = unknown>(options: GateOptions<Env> = {}): Gate<Env> {
+  const path = options.path ?? DEFAULT_PATH;
+  if (!path.startsWith('/') || new URL(path, 'http://localhost').pathname !== path) {
+    throw new TypeError(`\`path\` must be a plain absolute path: ${JSON.stringify(path)}`);
+  }
+  const needsSession = compileRoutes(options.public, options.protect);
+
+  const handle: Gate<Env> = async (request, env) => {
+    const { pathname } = new URL(request.url);
+    const reading = request.method === 'GET' || request.method === 'HEAD';
+
+    if (pathname === path) {
+      if (reading) {
+        return reply(200, clientScript(path), { 'content-type': 'text/javascript; charset=utf-8' });
+      }
+      if (request.method !== 'POST') return reply(405, null, { allow: 'GET, HEAD, POST' });
+      const { token, secret, maxAge } = resolveSettings(options, env);
+      const given = readBearer(request);
+      const valid =
+        given !== undefined &&
+        (options.verify
+          ? await options.verify(given, { request, env: env as Env })
+          : await safeEqual(given, token ?? ''));
+      // Strict, so that an untyped `verify` returning some truthy value does not open the gate.
+      if (valid !== true) return reply(401, 'Unauthorized');
+      return reply(204, null, { 'set-cookie': await createSession(secret, maxAge) });
+    }
+
+    if (!needsSession(pathname)) return undefined;
+    const { secret } = resolveSettings(options, env);
+    if (await hasSession(secret, request.headers.get('cookie'))) return undefined;
+    if (!reading || !request.headers.get('accept')?.includes('text/html')) {
+      return reply(401, 'Unauthorized');
+    }
+    return reply(401, gatePage(path), {
+      'content-type': 'text/html; charset=utf-8',
+      'content-security-policy': "default-src 'none'; script-src 'self'; connect-src 'self'",
+    });
+  };
+
+  return async (request, env) => {
+    try {
+      return await handle(request, env);
+    } catch (error) {
+      // Answer rather than throw: a platform may be set up to skip a middleware that throws.
+      console.error('[fragment-gate]', error);
+      return reply(500, 'Internal Server Error');
+    }
+  };
+}

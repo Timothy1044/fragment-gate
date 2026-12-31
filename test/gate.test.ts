@@ -1,0 +1,150 @@
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { createGate, type Gate } from '../src/index.js';
+
+const TOKEN = 'a-token-long-enough-for-tests';
+const env = { AUTH_TOKEN: TOKEN };
+const page = { headers: { accept: 'text/html' } };
+
+const request = (path: string, init?: RequestInit) => new Request('https://site.test' + path, init);
+const exchange = (gate: Gate, token: string, vars: unknown = env, path = '/api/auth') =>
+  gate(request(path, { method: 'POST', headers: { authorization: `Bearer ${token}` } }), vars);
+const cookieFrom = (response: Response | undefined) =>
+  response?.headers.get('set-cookie')?.split(';')[0] ?? '';
+
+let logged: ReturnType<typeof vi.spyOn>;
+beforeEach(() => {
+  logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+});
+afterEach(() => vi.restoreAllMocks());
+
+describe('without a session', () => {
+  test('a page request gets the gate page', async () => {
+    const response = await createGate()(request('/secret', page), env);
+    expect(response?.status).toBe(401);
+    expect(response?.headers.get('content-type')).toContain('text/html');
+    expect(response?.headers.get('cache-control')).toBe('no-store');
+    expect(await response?.text()).toContain('<script src="/api/auth"></script>');
+  });
+
+  test('other requests get a plain 401', async () => {
+    const gate = createGate();
+    for (const blocked of [
+      await gate(request('/data.json'), env),
+      await gate(request('/form', { method: 'POST', ...page }), env),
+    ]) {
+      expect(blocked?.status).toBe(401);
+      expect(await blocked?.text()).toBe('Unauthorized');
+    }
+  });
+
+  test('public paths pass', async () => {
+    expect(await createGate({ public: ['/blog/*'] })(request('/blog/a'), env)).toBeUndefined();
+  });
+});
+
+describe('token exchange', () => {
+  test('the right token opens the gate until the token changes', async () => {
+    const gate = createGate();
+    const response = await exchange(gate, TOKEN);
+    expect(response?.status).toBe(204);
+    expect(response?.headers.get('set-cookie')).toContain('Max-Age=604800;');
+
+    const visit = request('/secret', { headers: { cookie: cookieFrom(response) } });
+    expect(await gate(visit, env)).toBeUndefined();
+    expect((await gate(visit, { AUTH_TOKEN: 'another-token-long-enough' }))?.status).toBe(401);
+  });
+
+  test('wrong, missing and malformed tokens are refused', async () => {
+    const gate = createGate();
+    for (const token of ['wrong', '', '%', TOKEN + 'x']) {
+      const response = await exchange(gate, token);
+      expect(response?.status, token).toBe(401);
+      expect(response?.headers.has('set-cookie')).toBe(false);
+    }
+    expect((await gate(request('/api/auth', { method: 'POST' }), env))?.status).toBe(401);
+  });
+
+  test('a percent-encoded token is decoded', async () => {
+    const token = 'slash/percent%/文字-long-enough';
+    const response = await exchange(createGate({ token }), encodeURIComponent(token));
+    expect(response?.status).toBe(204);
+  });
+});
+
+describe('endpoint', () => {
+  test('serves the script and rejects other methods', async () => {
+    const gate = createGate();
+    const script = await gate(request('/api/auth'), env);
+    expect(script?.headers.get('content-type')).toContain('text/javascript');
+    expect((await gate(request('/api/auth', { method: 'DELETE' }), env))?.status).toBe(405);
+  });
+
+  test('can move, and leaves sub-paths alone', async () => {
+    const gate = createGate({ path: '/__auth', public: ['/api/*'] });
+    expect((await exchange(gate, TOKEN, env, '/__auth'))?.status).toBe(204);
+    expect(await gate(request('/api/auth'), env)).toBeUndefined();
+    expect(await gate(request('/api/auth/session'), env)).toBeUndefined();
+  });
+
+  test('rejects a path that is not plain', () => {
+    for (const path of ['api/auth', '//evil.test', '/a?b', '/"><script>']) {
+      expect(() => createGate({ path }), path).toThrow(TypeError);
+    }
+  });
+});
+
+describe('verify', () => {
+  const secret = 'a-session-secret-for-tests';
+
+  test('replaces the token comparison and receives env', async () => {
+    const gate = createGate<{ tokens: string[] }>({
+      secret,
+      verify: (token, { env }) => env.tokens.includes(token),
+    });
+    const vars = { tokens: ['alice', 'bob'] };
+    expect((await exchange(gate as Gate, 'bob', vars))?.status).toBe(204);
+    expect((await exchange(gate as Gate, 'eve', vars))?.status).toBe(401);
+  });
+
+  test('only `true` opens the gate', async () => {
+    const verify = (() => 'yes') as unknown as () => boolean;
+    expect((await exchange(createGate({ secret, verify }), 'x'))?.status).toBe(401);
+  });
+
+  test('a rejection never lets the request through', async () => {
+    const verify = () => Promise.reject(new Error('database down'));
+    expect((await exchange(createGate({ secret, verify }), 'x'))?.status).toBe(500);
+    expect(logged).toHaveBeenCalled();
+  });
+});
+
+describe('settings', () => {
+  test('mistakes answer 500 instead of letting requests through', async () => {
+    const verify = () => true;
+    const broken: [Parameters<typeof createGate>[0], unknown][] = [
+      [{}, undefined],
+      [{}, { AUTH_TOKEN: '' }],
+      [{}, { AUTH_TOKEN: 'too-short' }],
+      [{ verify }, {}],
+      [{}, { ...env, AUTH_MAX_AGE: '7d' }],
+      [{ maxAge: 0 }, env],
+    ];
+    for (const [options, vars] of broken) {
+      const response = await createGate(options)(request('/secret', page), vars);
+      expect(response?.status, JSON.stringify([options, vars])).toBe(500);
+    }
+    expect(logged).toHaveBeenCalledTimes(broken.length);
+  });
+
+  test('code wins over env', async () => {
+    const vars = { AUTH_TOKEN: 'the-token-from-the-env', AUTH_MAX_AGE: '60' };
+    const fromEnv = await exchange(createGate(), vars.AUTH_TOKEN, vars);
+    expect(fromEnv?.headers.get('set-cookie')).toContain('Max-Age=60;');
+
+    const gate = createGate({ token: TOKEN, maxAge: 120 });
+    expect((await exchange(gate, vars.AUTH_TOKEN, vars))?.status).toBe(401);
+    expect((await exchange(gate, TOKEN, vars))?.headers.get('set-cookie')).toContain(
+      'Max-Age=120;',
+    );
+  });
+});
