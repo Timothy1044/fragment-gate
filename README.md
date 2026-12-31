@@ -9,7 +9,7 @@ https://example.com/#/TOKEN/pathname?p=a    opens  https://example.com/pathname?
 
 Browsers never send the part after `#`, so the token stays out of access logs and `Referer` headers. A small page reads it, trades it for a signed `HttpOnly`, `Secure` cookie, and removes it from the address bar.
 
-No runtime dependencies. Needs a runtime with Web Crypto and a global `URLPattern`: Cloudflare Workers, or Node.js 24 and later.
+No runtime dependencies. Runs on Cloudflare Workers, and on Node.js 24 and later.
 
 ## Install
 
@@ -17,7 +17,7 @@ No runtime dependencies. Needs a runtime with Web Crypto and a global `URLPatter
 pnpm add fragment-gate
 ```
 
-Set `AUTH_TOKEN` to something long and URL-safe:
+Set `AUTH_TOKEN` to something long and URL-safe. Fewer than 16 characters are refused.
 
 ```sh
 openssl rand -hex 32
@@ -35,6 +35,8 @@ const app = new Hono();
 app.use(fragmentGate()); // before the routes it should guard
 ```
 
+Register it for the whole app and choose paths with [`protect`](#choose-what-is-protected). Under `app.use('/admin/*', …)`, in a sub-app or after `basePath()`, it never sees `/api/auth`, and nobody can sign in unless you also move the endpoint there, as in `path: '/admin/auth'`.
+
 ### Cloudflare Workers
 
 ```ts
@@ -46,7 +48,7 @@ export default {
   async fetch(request, env) {
     return (await gate(request, env)) ?? new Response('Hello');
   },
-};
+} satisfies ExportedHandler<Env>;
 ```
 
 > [!WARNING]
@@ -68,11 +70,33 @@ export default (request: Request) => gate(request);
 ```
 
 > [!WARNING]
-> If you export a `matcher`, paths it leaves out are not protected. It must include `/api/auth`.
+> Next.js says nothing when it does not run this file. Open a protected page in a private window to check.
+>
+> - The file belongs next to `app` or `pages`: in `src/` if you have one.
+> - If you export a `matcher`, paths it leaves out are not protected. It must include `/api/auth`.
+
+Write paths without `basePath` and locale, as you would in a `matcher`. Two kinds of files may need to be `public`:
+
+- `/_next/static/*`, for the CSS and scripts of public pages. It also holds the scripts of protected pages, so keep secrets out of client code.
+- Local images shown with `next/image`: `/_next/static/media/*` for imported ones, and the path of each one in `public/`. Next.js loads them without the visitor's cookie, so they are missing even for visitors who are signed in.
 
 ### Anything else
 
 A gate is `(request, env?) => Promise<Response | undefined>`. Send the response if there is one, and carry on otherwise.
+
+Your router must look at the same path as the gate. `new URL()` turns `/admin/../x` into `/x`, but Express does not, so hand the result back to it. For Express 5:
+
+```ts
+app.use(async (req, res, next) => {
+  const url = new URL('https://example.com' + req.url);
+  req.url = url.pathname + url.search;
+  const headers = new Headers(req.headers as Record<string, string>);
+  const blocked = await gate(new Request(url, { method: req.method, headers }));
+  if (!blocked) return next();
+  res.status(blocked.status).setHeaders(blocked.headers);
+  res.send(await blocked.text());
+});
+```
 
 ## Choose what is protected
 
@@ -90,9 +114,20 @@ createGate({
 | only `protect` | open           |
 | both           | protected      |
 
-`protect` wins when both match. Patterns use [`URLPattern`](https://developer.mozilla.org/docs/Web/API/URLPattern) pathname syntax, and a trailing `/*` also covers the path itself: `/admin/*` includes `/admin`.
+`protect` wins when both match. An empty `public` list counts as given.
 
-Matching is case-sensitive. If your router is not (Express, for one), do not rely on `protect` alone: list what is `public` instead.
+| Pattern      | Matches                           |
+| ------------ | --------------------------------- |
+| `/about`     | that path                         |
+| `/users/:id` | any one segment in place of `:id` |
+| `/admin/*`   | `/admin` and everything below it  |
+| `/*` or `*`  | everything                        |
+
+Anything else, such as `/*.png`, `/a/*/b` or `/admin/**`, throws when the gate is created. Decide those cases in your own code before you call the gate.
+
+- A trailing slash makes no difference to `protect`. For `public`, `/about` and `/about/` are two paths.
+- A path with an encoded `/`, `\`, `%` or control character needs a session even when it is public, because routers disagree on what it means. `/blog/100%25` is one. Spaces, `?`, `#` and other languages are fine.
+- Matching is case-sensitive, so `protect: ['/admin/*']` leaves `/ADMIN/` open. If your router ignores case, as Express does, or you serve files from a disk that does, as on macOS and Windows, list what is `public` instead.
 
 ## Links for visitors who are already signed in
 
@@ -102,21 +137,25 @@ The server cannot see the fragment. When it has no reason to show the gate page,
 <script src="/api/auth"></script>
 ```
 
-Leave it out if your site uses hash routing: it would take `#/about` for a token and send it.
+Leave it out if your site uses hash routing: it would take `#/about` for a token and send it. The gate page does that too, and tells visitors without a session that the link is not valid.
+
+If a page your links point to redirects to another site, browsers pass the fragment on, and the token with it. End the address you redirect to with `#` to prevent that.
 
 ## Options
 
-Code wins over the `env` argument, which wins over `process.env`.
+Code wins over the `env` argument, which wins over `process.env`. Variables must be text: for a Secrets Store binding, create the gate in your handler and pass `secret: await env.NAME.get()`.
 
-| Option    | Variable              | Default                                                               |
-| --------- | --------------------- | --------------------------------------------------------------------- |
-| `token`   | `AUTH_TOKEN`          |                                                                       |
-| `verify`  |                       | compares with `token`                                                 |
-| `secret`  | `AUTH_SESSION_SECRET` | the token, so changing it signs everyone out. At least 16 characters. |
-| `maxAge`  | `AUTH_MAX_AGE`        | `604800` (7 days, in seconds)                                         |
-| `path`    |                       | `/api/auth`                                                           |
-| `public`  |                       | `[]`                                                                  |
-| `protect` |                       | `[]`                                                                  |
+| Option    | Variable              | Default                                                    |
+| --------- | --------------------- | ---------------------------------------------------------- |
+| `token`   | `AUTH_TOKEN`          |                                                            |
+| `verify`  |                       | compares with `token`                                      |
+| `secret`  | `AUTH_SESSION_SECRET` | the token. Required with `verify`. At least 16 characters. |
+| `maxAge`  | `AUTH_MAX_AGE`        | `604800` (7 days, in seconds)                              |
+| `path`    |                       | `/api/auth`                                                |
+| `public`  |                       | not given                                                  |
+| `protect` |                       | not given                                                  |
+
+Changing the token or the secret signs everyone out. Lowering `maxAge` ends the sessions that have more time left than that.
 
 Auth.js and Better Auth live under `/api/auth` too. Only the exact path is taken, but move the gate with `path` if they clash.
 
@@ -129,12 +168,16 @@ createGate<Env>({
 });
 ```
 
-Only `true` opens the gate. Removing a token stops new sign-ins, but sessions it already opened last until they expire. Change `secret` to end them all.
+In Hono, write `fragmentGate<{ Bindings: Env }>({ … })` to get the type of `env`.
+
+Only `true` opens the gate. Removing a token stops new sign-ins, but sessions it already opened last until they expire. Change `secret` to end them all. Give every site its own `secret`: with the same one, a session from staging also opens production.
 
 ## Security notes
 
 - Everyone with the link gets in, and the link may remain in browser history. This is a door for previews and internal tools, not user accounts.
 - There is no rate limit. A random 32-byte token does not need one. If you accept shorter ones, call your platform's rate limiter in `verify`.
+- Without a separate `secret`, someone who gets hold of a cookie can test guesses for the token offline. That is hopeless for a random token. Set `AUTH_SESSION_SECRET` if yours is a phrase.
+- Do not put a shared cache in front of the gate. Next.js marks static pages as cacheable, and the cache would hand them to anyone.
 - Mistakes in the settings and errors in `verify` answer 500. They never let a request through.
 - Redirect HTTP to HTTPS on your platform. The gate does not, and `workers.dev` answers plain HTTP too, where the token would travel unencrypted.
 - The cookie is `Secure`. Over plain HTTP it works only where the browser trusts `localhost`.
