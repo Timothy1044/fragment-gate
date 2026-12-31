@@ -124,8 +124,9 @@ sequenceDiagram
 - **protect 與 public 用不同標準**：protect 比對解碼後的路徑，忽略多餘的 `/`；public 比對送來的原樣，因為不解碼的框架會把 `/%62log` 交給別的處理器。兩邊都往「多鎖」的方向走。
 - **不用 `URLPattern`**：它的比對是正規表示式，`/admin/**/edit`、`/*/*/*/*/edit`、`/:a-:b-:c` 遇到長網址會卡死整個程序；也會接受 `/admin/[id]` 這類永遠不命中的寫法，等於沒保護。逐段比對沒有回溯。
 - **區分大小寫**：與 URL 標準、Hono、Next.js 一致。Express 或不分大小寫的磁碟要改用 `public` 白名單。
-- **網址未正規化就鎖**：Workers 可能把 `/admin/..` 或結尾帶 `?` 的 `Host` 原樣交進來。gate 解析後看到公開路徑，Hono 卻看到 `/admin`。
+- **網址未正規化就鎖**：Workers 可能把 `/admin/..` 或結尾帶 `?` 的 `Host` 原樣交進來。gate 解析後看到公開路徑，Hono 卻看到 `/admin`。網址裡有 `#` 也一樣：瀏覽器不會送出，但 4.11.9 以前的 Hono 會把它當成路徑的一部分。
 - **Next.js 用 `nextUrl`**：`request.url` 含 basePath 與語系，照字面比對會讓 `protect` 完全失效。
+- **Next.js 的別名網址就鎖**：同一頁也能從 `/admin.segments/…`、`/_next/data/…/admin.json` 取得，這些網址比對不到 `/admin`。舊版原始碼另有 `.prefetch.rsc` 和 `.action`，沒有重現出外洩，一併鎖住。不去還原成原本的頁面，一律需要 session。代價是公開頁面的這類網址也會被鎖，頁面本身不受影響。
 - **`verify` 必須另設密鑰**：若用 token 簽章，知道舊 `AUTH_TOKEN` 的人能自己簽 session，猜 token 也能走 cookie 而繞過 `verify` 的限流。
 - **session 綁定 `path` 與 token**：共用 `AUTH_SESSION_SECRET` 的測試站與正式站不會互通，換 token 也一定全員登出。`verify` 沒有固定 token 可綁，每個站要用不同的 secret。
 - **調低 `maxAge` 立即生效**：剩餘時間比新 session 還長的 cookie 會被拒絕，另留 60 秒給伺服器之間的時鐘誤差。

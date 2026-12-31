@@ -93,8 +93,17 @@ function readBearer(request: Request): string | undefined {
   }
 }
 
-/** The path in a URL, before `new URL()` resolves things like `/admin/..`. */
-const unresolvedPath = (url: string) => /^[^/]+\/\/[^/]*([^?#]*)/.exec(url)?.[1];
+/**
+ * The path in a URL, before `new URL()` resolves things like `/admin/..`. Includes a `#`, which no
+ * browser sends and some routers take for part of the path.
+ */
+const unresolvedPath = (url: string) => /^[^/]+\/\/[^/]*([^?]*)/.exec(url)?.[1];
+
+/**
+ * Other addresses under which Next.js serves a page: its data, and its prefetched parts. Next.js has
+ * already removed a final `.rsc`. Older versions also use `.prefetch.rsc` and `.action`.
+ */
+const NEXT_ALIAS = /\/_next\/data\/|\.segments\/|\.(?:prefetch|action)$/;
 
 export function createGate<Env = unknown>(options: GateOptions<Env> = {}): Gate<Env> {
   const path = options.path ?? DEFAULT_PATH;
@@ -133,9 +142,13 @@ export function createGate<Env = unknown>(options: GateOptions<Env> = {}): Gate<
       return reply(204, null, { 'set-cookie': await createSession(settings) });
     }
 
-    const route = (request as NextRequest).nextUrl?.pathname ?? pathname;
+    const { nextUrl } = request as NextRequest;
+    const route = nextUrl?.pathname ?? pathname;
     // Cloudflare may hand over an unresolved URL, on which a router can see another path than we do.
-    if (unresolvedPath(request.url) === pathname && !needsSession(route)) return undefined;
+    if (unresolvedPath(request.url) === pathname && !needsSession(route)) {
+      // Decoding cannot fail here: a malformed path needs a session.
+      if (!nextUrl || !NEXT_ALIAS.test(decodeURIComponent(route))) return undefined;
+    }
     const settings = { path, ...resolveSettings(options, env) };
     if (await hasSession(settings, request.headers.get('cookie'))) return undefined;
     if (!reading || !request.headers.get('accept')?.includes('text/html')) {

@@ -52,17 +52,48 @@ describe('without a session', () => {
     expect(await gate(request('/?next=//x/..'), env)).toBeUndefined();
   });
 
+  test('a "#" that reaches the server is not trusted', async () => {
+    // Hono before 4.11.9 routes this to /users/:id/orders, while `new URL()` stops at the "#".
+    const gate = createGate({ protect: ['/users/:id/orders'] });
+    expect((await gate(request('/users/7#/orders'), env))?.status).toBe(401);
+    expect(await gate(request('/users/7'), env)).toBeUndefined();
+    expect(await gate(request('/users/7?tab=a#/orders'), env)).toBeUndefined();
+  });
+
   test('public paths pass', async () => {
     expect(await createGate({ public: ['/blog/*'] })(request('/blog/a'), env)).toBeUndefined();
   });
 });
 
-test('Next.js paths are matched without base path and locale', async () => {
-  const gate = createGate({ protect: ['/admin/*'] });
-  const visit = (url: string, pathname: string) =>
+describe('Next.js', () => {
+  const visit = (gate: Gate, url: string, pathname = url) =>
     gate(Object.assign(request(url), { nextUrl: { pathname } }), env);
-  expect((await visit('/docs/fr/admin/panel', '/admin/panel'))?.status).toBe(401);
-  expect(await visit('/docs/fr/blog', '/blog')).toBeUndefined();
+
+  test('paths are matched without base path and locale', async () => {
+    const gate = createGate({ protect: ['/admin/*'] });
+    expect((await visit(gate, '/docs/fr/admin/panel', '/admin/panel'))?.status).toBe(401);
+    expect(await visit(gate, '/docs/fr/blog', '/blog')).toBeUndefined();
+  });
+
+  test.each([
+    // Next.js has already removed a final ".rsc" from these.
+    '/blog/admin.segments/blog/admin/__PAGE__.segment',
+    '/blog/admin%2Esegments/blog/admin/__PAGE__.segment',
+    '/blog/admin.prefetch',
+    '/blog/admin.action',
+  ])('%s, another address of a protected page, needs a session', async (path) => {
+    const gate = createGate({ public: ['/blog/*'], protect: ['/blog/admin/*'] });
+    expect((await visit(gate, path))?.status).toBe(401);
+    // Means nothing outside Next.js.
+    expect(await gate(request(path), env)).toBeUndefined();
+  });
+
+  test('page data needs a session when Next.js does not normalize its URL', async () => {
+    const gate = createGate({ protect: ['/admin/*'] });
+    expect((await visit(gate, '/_next/data/build-id/admin.json'))?.status).toBe(401);
+    expect((await visit(gate, '/_next/d%61ta/build-id/admin.json'))?.status).toBe(401);
+    expect(await visit(gate, '/_next/static/chunks/main.js')).toBeUndefined();
+  });
 });
 
 describe('token exchange', () => {
