@@ -21,24 +21,6 @@
   "files": [
     "dist"
   ],
-  "engines": {
-    "node": ">=24"
-  },
-  "packageManager": "pnpm@12.29.0",
-  "devDependencies": {
-    "@cloudflare/vitest-plugin": "^1.13.2",
-    "@commitlint/cli": "^21.3.0",
-    "@commitlint/config-conventional": "^21.3.0",
-    "@eslint/js": "^10.0.1",
-    "@typescript/native": "npm:typescript@^7.1.2",
-    "eslint": "^10.17.0",
-    "husky": "^9.1.7",
-    "lint-staged": "^17.7.1",
-    "prettier": "^3.10.3",
-    "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "typescript-eslint": "^8.79.0",
-    "vitest": "^5.1.2"
-  },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc",
@@ -54,5 +36,32 @@
       "prettier --write"
     ],
     "*.{json,md,yaml}": "prettier --write"
-  }
+  },
+  "peerDependencies": {
+    "hono": ">=4"
+  },
+  "peerDependenciesMeta": {
+    "hono": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.13.2",
+    "@commitlint/cli": "^21.3.0",
+    "@commitlint/config-conventional": "^21.3.0",
+    "@eslint/js": "^10.0.1",
+    "@typescript/native": "npm:typescript@^7.1.2",
+    "eslint": "^10.17.0",
+    "hono": "^5.0.7",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.7.1",
+    "prettier": "^3.10.3",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "typescript-eslint": "^8.79.0",
+    "vitest": "^5.1.2"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "packageManager": "pnpm@12.29.0"
 }
