@@ -1,6 +1,6 @@
 {
   "name": "fragment-gate",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Gate a serverless site behind a token in the URL fragment (domain/#/TOKEN), exchanged for an HttpOnly cookie.",
   "keywords": [
     "auth",
@@ -12,6 +12,10 @@
   ],
   "license": "MIT",
   "author": "Timothy",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Timothy1044/fragment-gate.git"
+  },
   "type": "module",
   "sideEffects": false,
   "types": "./dist/index.d.ts",

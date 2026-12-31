@@ -199,6 +199,13 @@ cp example/.env.example example/.env
 pnpm --filter example dev
 ```
 
+To release, push a version tag. GitHub Actions publishes it to npm.
+
+```sh
+npm version minor -m "chore: release %s"
+git push --follow-tags
+```
+
 [Architecture](./docs/architecture.md) (Traditional Chinese)
 
 ## License
