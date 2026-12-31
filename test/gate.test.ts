@@ -217,7 +217,7 @@ describe('settings', () => {
       [{}, undefined],
       [{}, { AUTH_TOKEN: '' }],
       [{}, { AUTH_TOKEN: 'too-short' }],
-      [{}, { AUTH_TOKEN: TOKEN + '\n' }], // no link would work
+      [{}, { AUTH_TOKEN: TOKEN + '\n' }], // a link with the plain token would not work
       [{ token: ' ' + TOKEN }, {}],
       [{ verify }, {}],
       [{ verify }, env], // AUTH_TOKEN must not sign sessions that `verify` never saw

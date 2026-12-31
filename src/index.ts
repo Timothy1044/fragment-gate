@@ -66,9 +66,7 @@ function resolveSettings<Env>(options: GateOptions<Env>, env: Env | undefined) {
     );
   }
   if (token !== token?.trim()) {
-    throw new Error(
-      'AUTH_TOKEN, or `token`, starts or ends with whitespace. No link would match it.',
-    );
+    throw new Error('AUTH_TOKEN, or `token`, starts or ends with whitespace. Remove it.');
   }
   const secret = options.secret ?? readVariable(env, 'AUTH_SESSION_SECRET') ?? token;
   if (!isStrong(secret)) {

@@ -134,7 +134,7 @@ sequenceDiagram
 - **`verify` 只認 `true`**：沒有型別檢查的呼叫端若回傳其他 truthy 值，不會開門。
 - **Open redirect**：目標網址解析後若不是同一個 origin（例如 `#/TOKEN//evil.com`），退回 `/`。
 - **比對**：token 與簽章都用 `crypto.subtle.verify` 的定時比對，不自己寫。
-- **弱 token**：token 或 session 密鑰少於 16 字元視為設定錯誤，更短的只能透過 `verify` 接受。token 前後有空白（例如多一個換行）也算設定錯誤，否則所有連結都無效卻沒有任何 log。README 建議 `openssl rand -hex 32`。
+- **弱 token**：token 或 session 密鑰少於 16 字元視為設定錯誤，更短的只能透過 `verify` 接受。token 前後有空白（例如多一個換行）也算設定錯誤，否則照原樣貼上 token 的連結都無效（要寫成 `%0A` 才對得上），卻沒有任何 log。README 建議 `openssl rand -hex 32`。
 - **`hashchange`**：停在驗證頁時才貼上 token 連結不會重新載入頁面，script 必須監聽此事件；連貼兩個時只認最後一個。
 - **先清掉 token 再換頁**：`location.replace` 會載入新文件，「上一頁」與 `#part` 定位才正確。換頁前網址就先改成目標頁，載入慢時重新整理才不會跑錯頁；有 `#part` 時多帶一個空查詢（`/?#part`），否則瀏覽器只會捲動而不載入。所有網址都用絕對路徑，頁面上的 `<base>` 就無法把 token 導到別處。
 - **client script 用字串常數**：不用 `fn.toString()`，因為打包器可能注入只存在於伺服器端的輔助函式。
