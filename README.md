@@ -75,7 +75,9 @@ export default (request: Request) => gate(request);
 > - The file belongs next to `app` or `pages`: in `src/` if you have one.
 > - If you export a `matcher`, paths it leaves out are not protected. It must include `/api/auth`.
 
-Write paths without `basePath` and locale, as you would in a `matcher`. Two kinds of files may need to be `public`:
+Write paths without `basePath` and locale, as you would in a `matcher`. The exception is the `path` option: with `basePath: '/docs'`, pass `path: '/docs/api/auth'` to `createGate`, and keep `/api/auth` in the `matcher`.
+
+Two kinds of files may need to be `public`:
 
 - `/_next/static/*`, for the CSS and scripts of public pages. It also holds the scripts of protected pages, so keep secrets out of client code.
 - Local images shown with `next/image`: `/_next/static/media/*` for imported ones, and the path of each one in `public/`. Next.js loads them without the visitor's cookie, so they are missing even for visitors who are signed in.
@@ -84,7 +86,7 @@ Write paths without `basePath` and locale, as you would in a `matcher`. Two kind
 
 A gate is `(request, env?) => Promise<Response | undefined>`. Send the response if there is one, and carry on otherwise.
 
-Your router must look at the same path as the gate. `new URL()` turns `/admin/../x` into `/x`, but Express does not, so hand the result back to it. For Express 5:
+Your router must look at the same path as the gate. `new URL()` turns `/admin/../x` into `/x`, but Express does not, so hand the result back to it. For Express 5, on the outermost app: in one mounted under a path, nobody can sign in.
 
 ```ts
 app.use(async (req, res, next) => {
@@ -127,6 +129,7 @@ Anything else, such as `/*.png`, `/a/*/b` or `/admin/**`, throws when the gate i
 
 - A trailing slash makes no difference to `protect`. For `public`, `/about` and `/about/` are two paths.
 - A path with an encoded `/`, `\`, `%` or control character needs a session even when it is public, because routers disagree on what it means. `/blog/100%25` is one. Spaces, `?`, `#` and other languages are fine.
+- Patterns match the path in the URL, not a file name. Cloudflare serves `report.html` at `/report`, so protect `/report`: `/report.html` would leave it open.
 - Matching is case-sensitive, so `protect: ['/admin/*']` leaves `/ADMIN/` open. If your router ignores case, as Express does, or you serve files from a disk that does, as on macOS and Windows, list what is `public` instead.
 
 ## Links for visitors who are already signed in
@@ -136,6 +139,8 @@ The server cannot see the fragment. When it has no reason to show the gate page,
 ```html
 <script src="/api/auth"></script>
 ```
+
+Such a page shows no message: when the link is not valid, or the browser refuses the cookie, it stays as it is.
 
 Leave it out if your site uses hash routing: it would take `#/about` for a token and send it. The gate page does that too, and tells visitors without a session that the link is not valid.
 
@@ -155,7 +160,7 @@ Code wins over the `env` argument, which wins over `process.env`. Variables must
 | `public`  |                       | not given                                                  |
 | `protect` |                       | not given                                                  |
 
-Changing the token or the secret signs everyone out. Lowering `maxAge` ends the sessions that have more time left than that.
+Changing the token or the secret signs everyone out. Lowering `maxAge` does not: a session with more time left than that is refused, but works again once its remaining time fits, or when you raise `maxAge`.
 
 Auth.js and Better Auth live under `/api/auth` too. Only the exact path is taken, but move the gate with `path` if they clash.
 

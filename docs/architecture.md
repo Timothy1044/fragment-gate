@@ -129,12 +129,12 @@ sequenceDiagram
 - **Next.js 的別名網址就鎖**：同一頁也能從 `/admin.segments/…`、`/_next/data/…/admin.json` 取得，這些網址比對不到 `/admin`。舊版原始碼另有 `.prefetch.rsc` 和 `.action`，沒有重現出外洩，一併鎖住。不去還原成原本的頁面，一律需要 session。代價是公開頁面的這類網址也會被鎖，頁面本身不受影響。
 - **`verify` 必須另設密鑰**：若用 token 簽章，知道舊 `AUTH_TOKEN` 的人能自己簽 session，猜 token 也能走 cookie 而繞過 `verify` 的限流。
 - **session 綁定 `path` 與 token**：共用 `AUTH_SESSION_SECRET` 的測試站與正式站不會互通，換 token 也一定全員登出。`verify` 沒有固定 token 可綁，每個站要用不同的 secret。
-- **調低 `maxAge` 立即生效**：剩餘時間比新 session 還長的 cookie 會被拒絕，另留 60 秒給伺服器之間的時鐘誤差。
+- **調低 `maxAge` 只是暫停**：剩餘時間比新 session 還長的 cookie 會被拒絕，另留 60 秒給伺服器之間的時鐘誤差。等剩餘時間降到新上限內，或把 `maxAge` 調回去，它又會生效。要真正結束 session 得換 token 或 secret。
 - **設定必須是文字**：忘記 `await` 的 Promise 會被轉成公開的 `[object Promise]` 當密鑰，所以型別不對就回 500。
 - **`verify` 只認 `true`**：沒有型別檢查的呼叫端若回傳其他 truthy 值，不會開門。
 - **Open redirect**：目標網址解析後若不是同一個 origin（例如 `#/TOKEN//evil.com`），退回 `/`。
 - **比對**：token 與簽章都用 `crypto.subtle.verify` 的定時比對，不自己寫。
-- **弱 token**：token 或 session 密鑰少於 16 字元視為設定錯誤，更短的只能透過 `verify` 接受。README 建議 `openssl rand -hex 32`。
+- **弱 token**：token 或 session 密鑰少於 16 字元視為設定錯誤，更短的只能透過 `verify` 接受。token 前後有空白（例如多一個換行）也算設定錯誤，否則所有連結都無效卻沒有任何 log。README 建議 `openssl rand -hex 32`。
 - **`hashchange`**：停在驗證頁時才貼上 token 連結不會重新載入頁面，script 必須監聽此事件；連貼兩個時只認最後一個。
-- **先清掉 token 再換頁**：`location.replace` 會載入新文件，「上一頁」與 `#part` 定位才正確。所有網址都用絕對路徑，頁面上的 `<base>` 就無法把 token 導到別處。
+- **先清掉 token 再換頁**：`location.replace` 會載入新文件，「上一頁」與 `#part` 定位才正確。換頁前網址就先改成目標頁，載入慢時重新整理才不會跑錯頁；有 `#part` 時多帶一個空查詢（`/?#part`），否則瀏覽器只會捲動而不載入。所有網址都用絕對路徑，頁面上的 `<base>` 就無法把 token 導到別處。
 - **client script 用字串常數**：不用 `fn.toString()`，因為打包器可能注入只存在於伺服器端的輔助函式。
