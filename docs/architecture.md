@@ -117,6 +117,9 @@ sequenceDiagram
 
 - **繞過黑名單**：`/%61dmin/x` 不會命中 `/admin/*`，但 Hono 會解碼後照樣路由。做法是原始與解碼正規化後的路徑都比對：任一命中 protect 就鎖，兩者都命中 public 才放行，解碼失敗就鎖。
 - **`/admin/*` 也要涵蓋 `/admin`**：結尾 `/*` 轉成 `{/*}?`；`/administrator` 不受影響。
+- **漏寫開頭的 `/`**：`admin/*` 永遠不會命中，等於沒保護，所以建立 gate 時就拋錯。
+- **結尾斜線**：`protect: ['/admin']` 也會鎖 `/admin/`，因為不少框架把兩者視為同一頁。
+- **`verify` 只認 `true`**：沒有型別檢查的呼叫端若回傳其他 truthy 值，不會開門。
 - **Open redirect**：`#/TOKEN//evil.com` 交給 `history.replaceState`，跨網域會直接拋錯，此時退回 `/`。
 - **比對**：token 與簽章都用 `crypto.subtle.verify` 的定時比對，不自己寫。
 - **弱 token**：session 密鑰少於 16 字元視為設定錯誤。README 建議 `openssl rand -hex 32`。
