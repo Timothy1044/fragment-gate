@@ -40,11 +40,10 @@ async function open(
       return current.search;
     },
     replace(target: string) {
+      const [before] = current.href.split('#');
       current = new URL(target, current);
-      opened(current.href);
-    },
-    reload() {
-      opened(current.href);
+      // A browser only scrolls when nothing but the fragment changes.
+      if (!current.hash || current.href.split('#')[0] !== before) opened(current.href);
     },
   };
   const history = {

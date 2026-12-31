@@ -8,7 +8,8 @@ export const clientScript = (path: string): string => `(() => {
   // Only the gate page has this. Other pages may load the script too.
   const status = document.querySelector('[data-fragment-gate]');
   const say = (text) => { if (status) status.textContent = text; };
-  const post = (headers) => fetch(location.origin + ${JSON.stringify(path)}, { method: 'POST', headers });
+  const endpoint = location.origin + ${JSON.stringify(path)};
+  const post = (headers) => fetch(endpoint, { method: 'POST', headers });
 
   // Resolves to the problem, if there is one.
   const exchange = async (token) => {
@@ -44,14 +45,10 @@ export const clientScript = (path: string): string => `(() => {
     } catch {}
     // Stays on screen when the link leads to a download.
     say('Access granted. If nothing opens, reload the page.');
-    history.replaceState(null, '', here);
-    if (target.startsWith(here + '#')) {
-      // Replacing the page with itself would only scroll.
-      history.replaceState(null, '', target);
-      location.reload();
-    } else {
-      location.replace(target);
-    }
+    // Drops the token. When only the fragment is new, replace() would scroll instead of loading the
+    // page, so leave from another address.
+    history.replaceState(null, '', target.startsWith(here + '#') ? endpoint : here);
+    location.replace(target);
   };
 
   // Pasting a link while already on the page only changes the hash.
