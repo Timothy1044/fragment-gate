@@ -57,6 +57,14 @@ describe('without a session', () => {
   });
 });
 
+test('Next.js paths are matched without base path and locale', async () => {
+  const gate = createGate({ protect: ['/admin/*'] });
+  const visit = (url: string, pathname: string) =>
+    gate(Object.assign(request(url), { nextUrl: { pathname } }), env);
+  expect((await visit('/docs/fr/admin/panel', '/admin/panel'))?.status).toBe(401);
+  expect(await visit('/docs/fr/blog', '/blog')).toBeUndefined();
+});
+
 describe('token exchange', () => {
   test('the right token opens the gate until the token changes', async () => {
     const gate = createGate();
@@ -99,6 +107,10 @@ describe('endpoint', () => {
     expect((await exchange(gate, TOKEN, env, '/__auth'))?.status).toBe(204);
     expect(await gate(request('/api/auth'), env)).toBeUndefined();
     expect(await gate(request('/api/auth/session'), env)).toBeUndefined();
+  });
+
+  test('answers with a trailing slash too', async () => {
+    expect((await exchange(createGate(), TOKEN, env, '/api/auth/'))?.status).toBe(204);
   });
 
   test('rejects a path that is not plain', () => {

@@ -2,6 +2,9 @@ import { clientScript, gatePage } from './client.js';
 import { compileRoutes } from './routes.js';
 import { createSession, hasSession, safeEqual } from './session.js';
 
+/** Next.js requests also carry the URL without the base path and locale, as its own `matcher` sees it. */
+type NextRequest = Request & { nextUrl?: { pathname: string } };
+
 const DEFAULT_PATH = '/api/auth';
 const DEFAULT_MAX_AGE = 60 * 60 * 24 * 7;
 const MIN_SECRET_LENGTH = 16;
@@ -91,7 +94,8 @@ export function createGate<Env = unknown>(options: GateOptions<Env> = {}): Gate<
     const { pathname } = new URL(request.url);
     const reading = request.method === 'GET' || request.method === 'HEAD';
 
-    if (pathname === path) {
+    // Next.js adds a slash when `trailingSlash` is on.
+    if (pathname.replace(/\/$/, '') === path) {
       if (reading) {
         return reply(200, clientScript(path), { 'content-type': 'text/javascript; charset=utf-8' });
       }
@@ -108,8 +112,9 @@ export function createGate<Env = unknown>(options: GateOptions<Env> = {}): Gate<
       return reply(204, null, { 'set-cookie': await createSession(secret, maxAge) });
     }
 
+    const route = (request as NextRequest).nextUrl?.pathname ?? pathname;
     // Cloudflare may hand over an unresolved URL, on which a router can see another path than we do.
-    if (unresolvedPath(request.url) === pathname && !needsSession(pathname)) return undefined;
+    if (unresolvedPath(request.url) === pathname && !needsSession(route)) return undefined;
     const { secret } = resolveSettings(options, env);
     if (await hasSession(secret, request.headers.get('cookie'))) return undefined;
     if (!reading || !request.headers.get('accept')?.includes('text/html')) {
