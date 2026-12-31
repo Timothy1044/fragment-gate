@@ -120,6 +120,18 @@ describe('endpoint', () => {
     expect((await gate(request('/api/auth', { method: 'DELETE' }), env))?.status).toBe(405);
   });
 
+  test('without a token, tells whether there is a session', async () => {
+    const gate = createGate();
+    const cookie = cookieFrom(await exchange(gate, TOKEN));
+    const ask = (headers: HeadersInit) =>
+      gate(request('/api/auth', { method: 'POST', headers }), env);
+    expect((await ask({ cookie }))?.status).toBe(204);
+    expect((await ask({}))?.status).toBe(401);
+    // A cookie does not make up for a wrong token.
+    expect((await ask({ cookie, authorization: 'Bearer wrong' }))?.status).toBe(401);
+    expect((await ask({ cookie, authorization: '' }))?.status).toBe(401);
+  });
+
   test('can move, and leaves sub-paths alone', async () => {
     const gate = createGate({ path: '/__auth', public: ['/api/*'] });
     expect((await exchange(gate, TOKEN, env, '/__auth'))?.status).toBe(204);

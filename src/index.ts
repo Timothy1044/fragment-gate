@@ -116,7 +116,12 @@ export function createGate<Env = unknown>(options: GateOptions<Env> = {}): Gate<
         return reply(200, clientScript(path), { 'content-type': 'text/javascript; charset=utf-8' });
       }
       if (request.method !== 'POST') return reply(405, null, { allow: 'GET, HEAD, POST' });
-      const settings = resolveSettings(options, env);
+      const settings = { path, ...resolveSettings(options, env) };
+      if (!request.headers.has('authorization')) {
+        // Lets the script tell whether the browser kept the cookie, which it cannot read.
+        const signedIn = await hasSession(settings, request.headers.get('cookie'));
+        return signedIn ? reply(204, null) : reply(401, 'Unauthorized');
+      }
       const given = readBearer(request);
       const valid =
         given !== undefined &&
@@ -125,7 +130,7 @@ export function createGate<Env = unknown>(options: GateOptions<Env> = {}): Gate<
           : await safeEqual(given, settings.token ?? ''));
       // Strict, so that an untyped `verify` returning some truthy value does not open the gate.
       if (valid !== true) return reply(401, 'Unauthorized');
-      return reply(204, null, { 'set-cookie': await createSession({ path, ...settings }) });
+      return reply(204, null, { 'set-cookie': await createSession(settings) });
     }
 
     const route = (request as NextRequest).nextUrl?.pathname ?? pathname;
