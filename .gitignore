@@ -1,0 +1,19 @@
+node_modules/
+dist/
+coverage/
+*.tgz
+*.tsbuildinfo
+
+# Cloudflare
+.cloudflare/
+.wrangler/
+
+# Secrets
+.env
+.env.*
+!.env.example
+.dev.vars*
+
+# Local
+.DS_Store
+.claude/settings.local.json

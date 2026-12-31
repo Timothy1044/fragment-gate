@@ -1,0 +1,28 @@
+{
+  "name": "fragment-gate",
+  "version": "0.0.0",
+  "description": "Gate a serverless site behind a token in the URL fragment (domain/#/TOKEN), exchanged for an HttpOnly cookie.",
+  "keywords": [
+    "auth",
+    "middleware",
+    "serverless",
+    "cloudflare-workers",
+    "vercel",
+    "hono"
+  ],
+  "license": "MIT",
+  "author": "Timothy",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./dist/index.js",
+    "./hono": "./dist/hono.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "packageManager": "pnpm@12.29.0"
+}
