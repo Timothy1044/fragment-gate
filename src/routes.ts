@@ -60,7 +60,6 @@ export function compileRoutes(
     segments: segments.filter((text) => text !== ''),
     rest,
   }));
-  const openByDefault = !open && locked.length > 0;
 
   return (pathname) => {
     if (AMBIGUOUS.test(pathname)) return true;
@@ -72,7 +71,7 @@ export function compileRoutes(
     }
     const resolved = decoded.split('/').filter((text) => text !== '');
     if (locked.some((route) => matches(route, resolved))) return true;
-    if (!open) return !openByDefault;
+    if (!open) return locked.length === 0;
     const sent = pathname.replace(/%../g, (byte) => byte.toUpperCase()).split('/');
     return !open.some((route) => matches(route, sent.slice(1)));
   };
