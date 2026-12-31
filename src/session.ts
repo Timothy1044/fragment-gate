@@ -20,6 +20,8 @@ const importKey = (secret: Uint8Array<ArrayBuffer>) =>
 const payload = ({ path, token = '' }: SessionSettings, expiresAt: string) =>
   encoder.encode(`fragment-gate:${path}:${expiresAt}:${token}`);
 const now = () => Math.floor(Date.now() / 1000);
+/** Seconds by which the clocks of two servers may differ. */
+const CLOCK_SKEW = 60;
 
 /** Compares two strings without leaking, through timing, how much of them matches. */
 export async function safeEqual(a: string, b: string): Promise<boolean> {
@@ -43,10 +45,13 @@ export async function hasSession(
   settings: SessionSettings,
   cookieHeader: string | null,
 ): Promise<boolean> {
-  const { secret, path } = settings;
+  const { secret, path, maxAge } = settings;
   const cookie = new RegExp(`(?:^|;\\s*)${cookieName(path)}=(\\d+)\\.([0-9a-f]{64})(?:;|$)`);
   const [, expiresAt, hex] = cookie.exec(cookieHeader ?? '') ?? [];
-  if (!expiresAt || !hex || Number(expiresAt) <= now()) return false;
+  if (!expiresAt || !hex) return false;
+  const left = Number(expiresAt) - now();
+  // More time left than a new session gets: `maxAge` was lowered since.
+  if (left <= 0 || left > maxAge + CLOCK_SKEW) return false;
   const signature = Uint8Array.from(hex.match(/../g) ?? [], (byte) => parseInt(byte, 16));
   const key = await importKey(encoder.encode(secret));
   return crypto.subtle.verify('HMAC', key, signature, payload(settings, expiresAt));

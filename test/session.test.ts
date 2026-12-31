@@ -33,6 +33,19 @@ describe('session cookie', () => {
     expect(await hasSession(settings, cookie)).toBe(false);
   });
 
+  test('is rejected once maxAge is lowered below the time it has left', async () => {
+    const cookie = cookieOf(await createSession({ ...settings, maxAge: 86_400 }));
+    expect(await hasSession({ ...settings, maxAge: 86_400 }, cookie)).toBe(true);
+    expect(await hasSession({ ...settings, maxAge: 3600 }, cookie)).toBe(false);
+  });
+
+  test('survives servers whose clocks differ a little', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const cookie = cookieOf(await createSession(settings));
+    vi.setSystemTime(Date.now() - 30_000);
+    expect(await hasSession(settings, cookie)).toBe(true);
+  });
+
   test('opens only the gate that made it', async () => {
     const cookie = cookieOf(await createSession(settings));
     for (const other of [
