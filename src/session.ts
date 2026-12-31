@@ -8,8 +8,12 @@ export interface SessionSettings {
   maxAge: number;
 }
 
-/** One name per path, so that two gates on a host do not overwrite each other's cookie. */
-const cookieName = (path: string) => `__Host-fragment-gate${path.replace(/\W/g, '-')}`;
+/**
+ * One name per path, so that two gates on a host do not overwrite each other's cookie. Names cannot
+ * contain "/", and paths cannot contain "!".
+ */
+const cookieName = (path: string) =>
+  `__Host-fragment-gate${path.replaceAll('-', '!').replaceAll('/', '-')}`;
 
 const encoder = new TextEncoder();
 const hmac = { name: 'HMAC', hash: 'SHA-256' };
@@ -46,7 +50,8 @@ export async function hasSession(
   cookieHeader: string | null,
 ): Promise<boolean> {
   const { secret, path, maxAge } = settings;
-  const cookie = new RegExp(`(?:^|;\\s*)${cookieName(path)}=(\\d+)\\.([0-9a-f]{64})(?:;|$)`);
+  const name = cookieName(path).replaceAll('.', '\\.');
+  const cookie = new RegExp(`(?:^|;\\s*)${name}=(\\d+)\\.([0-9a-f]{64})(?:;|$)`);
   const [, expiresAt, hex] = cookie.exec(cookieHeader ?? '') ?? [];
   if (!expiresAt || !hex) return false;
   const left = Number(expiresAt) - now();

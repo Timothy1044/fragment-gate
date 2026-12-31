@@ -52,12 +52,23 @@ describe('session cookie', () => {
       { secret: 'another-secret-long-enough' },
       { token: 'another-token-long-enough' },
       { token: undefined },
-      { path: '/api-auth' }, // shares the cookie name
       { path: '/other' },
     ]) {
       expect(await hasSession({ ...settings, ...other }, cookie), JSON.stringify(other)).toBe(
         false,
       );
+    }
+    const renamed = cookie.replace('-api-auth=', '-other=');
+    expect(await hasSession({ ...settings, path: '/other' }, renamed)).toBe(false);
+  });
+
+  test('has its own name for every path', async () => {
+    const paths = ['/a/b', '/a-b', '/a.b', '/a~b', '/a_b', '/a-/b', '/a/-b'];
+    const gates = paths.map((path) => ({ ...settings, path }));
+    const cookies = (await Promise.all(gates.map(createSession))).map(cookieOf);
+    expect(new Set(cookies.map((cookie) => cookie.split('=')[0])).size).toBe(paths.length);
+    for (const gate of gates) {
+      expect(await hasSession(gate, cookies.join('; ')), gate.path).toBe(true);
     }
   });
 
