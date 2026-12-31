@@ -1,0 +1,12 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "isolatedDeclarations": false,
+    "declaration": false,
+    "paths": {
+      "fragment-gate": ["../src/index.ts"],
+      "fragment-gate/hono": ["../src/hono.ts"]
+    }
+  },
+  "include": ["src", "*.ts"]
+}
