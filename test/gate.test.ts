@@ -37,6 +37,21 @@ describe('without a session', () => {
     }
   });
 
+  test('a URL that the runtime left unresolved is not trusted', async () => {
+    const gate = createGate({ public: ['/', '/blog/*'] });
+    for (const url of [
+      'https://site.test/admin/..',
+      'https://site.test/admin/../blog/x',
+      'https://site.test/admin/%2e%2e/blog/x',
+      'https://site.test?/admin/x', // from "Host: site.test?"
+      'https://site.test#/admin/x',
+    ]) {
+      const headers = new Headers();
+      expect((await gate({ url, method: 'GET', headers } as Request, env))?.status, url).toBe(401);
+    }
+    expect(await gate(request('/?next=//x/..'), env)).toBeUndefined();
+  });
+
   test('public paths pass', async () => {
     expect(await createGate({ public: ['/blog/*'] })(request('/blog/a'), env)).toBeUndefined();
   });

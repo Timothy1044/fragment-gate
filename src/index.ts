@@ -77,6 +77,9 @@ function readBearer(request: Request): string | undefined {
   }
 }
 
+/** The path in a URL, before `new URL()` resolves things like `/admin/..`. */
+const unresolvedPath = (url: string) => /^[^/]+\/\/[^/]*([^?#]*)/.exec(url)?.[1];
+
 export function createGate<Env = unknown>(options: GateOptions<Env> = {}): Gate<Env> {
   const path = options.path ?? DEFAULT_PATH;
   if (!path.startsWith('/') || new URL(path, 'http://localhost').pathname !== path) {
@@ -105,7 +108,8 @@ export function createGate<Env = unknown>(options: GateOptions<Env> = {}): Gate<
       return reply(204, null, { 'set-cookie': await createSession(secret, maxAge) });
     }
 
-    if (!needsSession(pathname)) return undefined;
+    // Cloudflare may hand over an unresolved URL, on which a router can see another path than we do.
+    if (unresolvedPath(request.url) === pathname && !needsSession(pathname)) return undefined;
     const { secret } = resolveSettings(options, env);
     if (await hasSession(secret, request.headers.get('cookie'))) return undefined;
     if (!reading || !request.headers.get('accept')?.includes('text/html')) {
