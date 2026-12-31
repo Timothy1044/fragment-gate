@@ -136,6 +136,7 @@ Only `true` opens the gate. Removing a token stops new sign-ins, but sessions it
 - Everyone with the link gets in, and the link may remain in browser history. This is a door for previews and internal tools, not user accounts.
 - There is no rate limit. A random 32-byte token does not need one. If you accept shorter ones, call your platform's rate limiter in `verify`.
 - Mistakes in the settings and errors in `verify` answer 500. They never let a request through.
+- Redirect HTTP to HTTPS on your platform. The gate does not, and `workers.dev` answers plain HTTP too, where the token would travel unencrypted.
 - The cookie is `Secure`. Over plain HTTP it works only where the browser trusts `localhost`.
 
 ## Develop
