@@ -1,6 +1,6 @@
 {
   "name": "fragment-gate",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Gate a serverless site behind a token in the URL fragment (domain/#/TOKEN), exchanged for an HttpOnly cookie.",
   "keywords": [
     "auth",
