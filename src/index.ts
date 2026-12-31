@@ -65,6 +65,11 @@ function resolveSettings<Env>(options: GateOptions<Env>, env: Env | undefined) {
       `Set AUTH_TOKEN, or pass \`token\`, with at least ${MIN_SECRET_LENGTH} characters. Or pass \`verify\`.`,
     );
   }
+  if (token !== token?.trim()) {
+    throw new Error(
+      'AUTH_TOKEN, or `token`, starts or ends with whitespace. No link would match it.',
+    );
+  }
   const secret = options.secret ?? readVariable(env, 'AUTH_SESSION_SECRET') ?? token;
   if (!isStrong(secret)) {
     throw new Error(

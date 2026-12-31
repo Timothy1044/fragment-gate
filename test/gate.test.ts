@@ -217,6 +217,8 @@ describe('settings', () => {
       [{}, undefined],
       [{}, { AUTH_TOKEN: '' }],
       [{}, { AUTH_TOKEN: 'too-short' }],
+      [{}, { AUTH_TOKEN: TOKEN + '\n' }], // no link would work
+      [{ token: ' ' + TOKEN }, {}],
       [{ verify }, {}],
       [{ verify }, env], // AUTH_TOKEN must not sign sessions that `verify` never saw
       [{ secret }, { AUTH_TOKEN: 'too-short' }],
